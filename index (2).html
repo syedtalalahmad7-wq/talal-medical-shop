@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Talal Medical Shop</title>
+<meta name="claude:search" content="Talal Medical Shop medicine stock tracker. Add a medicine by name, record how many are left, subtract or add pieces, and see which ones are running low. A simple pill inventory list.">
+<style>
+:root{color-scheme:light;--bg:#eef5f3;--card:#fff;--ink:#12302c;--mute:#4f6b66;--line:#c9dcd7;--brand:#0b7a69;--on:#fff;--low:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1c1a;--card:#172b28;--ink:#e6f3f0;--mute:#9dbab4;--line:#2d4a45;--brand:#4cc7b0;--on:#06231e;--low:#ff8a80}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1c1a;--card:#172b28;--ink:#e6f3f0;--mute:#9dbab4;--line:#2d4a45;--brand:#4cc7b0;--on:#06231e;--low:#ff8a80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:20px 16px}
+h1{margin:0 0 14px;font-size:1.6rem}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
+.full{grid-column:1/-1}
+label{font-size:.85rem;color:var(--mute)}
+input,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+.primary{background:var(--brand);color:var(--on);border:0;font-weight:600}
+ul{list-style:none;margin:0;padding:0}
+li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+li.low{border:2px solid var(--low)}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.name{font-weight:600;overflow-wrap:anywhere}
+.count{font-size:1.5rem;font-weight:700;white-space:nowrap}
+.low .count,.warn{color:var(--low)}
+.acts{display:flex;gap:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1 style="margin-bottom:0">Talal Medical Shop</h1>
+<p style="margin:0 0 14px;color:var(--mute)">Shop owner: Syed Talal Ahmad</p>
+<form id="f">
+<label class="full">Medicine name<input id="n" required></label>
+<label>Pieces in stock<input id="s" type="number" min="0" step="1" required></label>
+<label>Warn me at<input id="w" type="number" min="0" step="1" value="5" required></label>
+<label class="full">Instructions (optional)<input id="i" placeholder="e.g. after breakfast"></label>
+<label>Arrived in shop<input id="a" type="date"></label>
+<label>Expiry date<input id="x" type="date"></label>
+<button class="primary full">Add medicine</button>
+</form>
+<input id="q" type="search" placeholder="Search by name" aria-label="Search by name" style="margin-bottom:12px">
+<p id="msg" class="warn" role="status"></p>
+<ul id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let meds=[];
+try{meds=JSON.parse(localStorage.getItem('meds'))||[]}catch(e){}
+function save(){try{localStorage.setItem('meds',JSON.stringify(meds))}catch(e){$('msg').textContent='Could not save on this device.'}}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function alertTop(){$('msg').scrollIntoView({block:'center'})}
+function draw(){
+  const list=$('list');list.textContent='';
+  const shown=meds.filter(m=>m.name.toLowerCase().includes($('q').value.toLowerCase()));
+  if(!shown.length)list.append(el('li','',meds.length?'No medicine matches that name.':'No medicines yet. Add your first one above.'));
+  shown.forEach(m=>{
+    const low=m.stock<=m.warn,li=el('li',low?'low':''),top=el('div','top');
+    top.append(el('span','name',m.name),el('span','count',m.stock+' left'));
+    li.append(top);
+    if(low)li.append(el('div','warn',m.stock===0?'Out of stock':'Running low'));
+    if(m.arrived)li.append(el('div','','Arrived in shop: '+m.arrived));
+    if(m.expiry){
+      const days=Math.round((Date.parse(m.expiry+'T00:00')-new Date().setHours(0,0,0,0))/864e5);
+      const tag=days<0?' (expired)':days===0?' (expires today)':days<=30?' ('+days+' days left)':'';
+      if(tag)li.className='low';
+      li.append(el('div',tag?'warn':'','Expiry: '+m.expiry+tag));
+    }
+    if(m.note)li.append(el('div','','Instructions: '+m.note));
+    if(m.sold)li.append(el('div','','Total sold: '+m.sold));
+    (m.log||[]).forEach(t=>li.append(el('div','',typeof t==='number'?'Used 1 on '+new Date(t).toLocaleString():'Sold '+t.q+', '+t.left+' left, on '+new Date(t.t).toLocaleString())));
+    const acts=el('div','acts');
+    const btn=(t,fn)=>{const b=el('button','',t);b.onclick=()=>{fn();save();draw()};acts.append(b)};
+    const qty=el('input');qty.type='number';qty.min=1;qty.value=1;qty.setAttribute('aria-label','Quantity to sell');acts.append(qty);
+    btn('Sell',()=>{const q=Math.floor(+qty.value);$('msg').textContent='';if(q<1||q>m.stock){$('msg').textContent=m.name+': enter a quantity from 1 to '+m.stock+'.';alertTop();return}m.stock-=q;m.sold=(m.sold||0)+q;m.log=[{t:Date.now(),q,left:m.stock},...(m.log||[])].slice(0,5)});
+    btn('Add 1',()=>m.stock++);
+    const del=el('button','','Delete');
+    del.onclick=()=>{if(del.textContent==='Delete'){del.textContent='Tap to confirm';return}meds=meds.filter(x=>x!==m);save();draw()};
+    acts.append(del);li.append(acts);list.append(li);
+  });
+}
+$('f').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('n').value.trim(),stock=Math.floor(+$('s').value),warn=Math.floor(+$('w').value);
+  if(!name)return;
+  const old=meds.find(m=>m.name.toLowerCase()===name.toLowerCase());
+  const note=$('i').value.trim(),arrived=$('a').value,expiry=$('x').value;
+  if(old){old.stock=stock;old.warn=warn;if(note)old.note=note;if(arrived)old.arrived=arrived;if(expiry)old.expiry=expiry}else meds.push({name,stock,warn,note,arrived,expiry});
+  save();$('f').reset();$('q').value='';draw();
+};
+$('q').oninput=draw;
+draw();
+</script>
+</body>
+</html>
